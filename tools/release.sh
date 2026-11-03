@@ -169,12 +169,13 @@ if wanted source; then
     echo "release.sh: ONE-$version-source.zip (from $ref)"
 fi
 
-(cd "$dist" && shopt -s nullglob && sha256sum -- *.tar.gz *.zip *.AppImage >SHA256SUMS.txt)
+(cd "$dist" && shopt -s nullglob && sha256sum -- *-"$version".tar.gz *-"$version".zip *-"$version"-*.zip *-"$version"-*.AppImage >SHA256SUMS.txt)  # (this version only: DIR may hold older releases)
 echo "release.sh: done: $dist"
 cat "$dist/SHA256SUMS.txt"
 
 if [ $upload = 1 ]; then
     [ $quick = 0 ] || { echo "release.sh: --quick builds are not uploaded" >&2; exit 1; }
     gh release create "v$version" --draft --title "ONE $version" --notes-file RELEASE_NOTES.md \
-        "$dist"/*.tar.gz "$dist"/*.zip "$dist"/*.AppImage "$dist/SHA256SUMS.txt"
+        "$dist"/*-"$version".tar.gz "$dist"/*-"$version".zip "$dist"/*-"$version"-*.zip "$dist"/*-"$version"-*.AppImage \
+        "$dist/SHA256SUMS.txt"
 fi
