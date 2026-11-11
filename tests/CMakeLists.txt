@@ -592,13 +592,14 @@ endif()
 # script runs from the start and emu.stop() quits):
 #   lua_api    events, memory types and state
 #   lua_api2   drawing, input, memory callbacks, save states
+#   lua_mapper emu.getPrgMap / getChrMap; the PPU position in a write callback is that of the write cycle
 #   lua_fceux  an FCEUX style script: main loop with emu.frameadvance(), memory/gui/joypad/savestate/rom/sound
 #   lua_window one.openWindow and the other window functions (as pictures: headless), one.features()
 if(EXISTS ${ONE_ROOT}/tests/mmc1/mmc1.nes)
     if(TARGET one-debugger)
         file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/lua_run.txt "x\n")
     endif()
-    foreach(script lua_api lua_api2 lua_fceux lua_window)
+    foreach(script lua_api lua_api2 lua_mapper lua_fceux lua_window)
         add_test(NAME ${script}
             COMMAND one --headless -k 10000000 --lua ${CMAKE_CURRENT_SOURCE_DIR}/${script}.lua
                     ${ONE_ROOT}/tests/mmc1/mmc1.nes
@@ -617,6 +618,13 @@ if(EXISTS ${ONE_ROOT}/tests/mmc1/mmc1.nes)
                 ENVIRONMENT "XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/lua-data")
         endif()
     endforeach()
+    if(EXISTS ${ONE_ROOT}/tests/mmc3fs/mmc3fs.nes)
+        add_test(NAME lua_mapper_mmc3
+            COMMAND one --headless -k 10000000 --lua ${CMAKE_CURRENT_SOURCE_DIR}/lua_mapper.lua ${ONE_ROOT}/tests/mmc3fs/mmc3fs.nes
+            WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+        set_tests_properties(lua_mapper_mmc3 PROPERTIES LABELS smoke TIMEOUT 60
+            PASS_REGULAR_EXPRESSION "lua_mapper: PASS" FAIL_REGULAR_EXPRESSION "lua_mapper: FAIL|error:")
+    endif()
     # lua/examples/lagcounter.lua counts the same lag frames as ONE's own counter (tests/lua_lag.lua, tests/lag/lag.nes)
     # emu.setInput({x=, y=, trigger=}, 1) aims the Zapper (tests/lua_zapper.lua, tests/zapper/zapper_free.nes)
     add_test(NAME lua_zapper

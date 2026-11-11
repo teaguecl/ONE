@@ -235,6 +235,41 @@ static int l_get_state(lua_State *L)
     return 1;
 }
 
+// emu.getPrgMap(): the PRG-ROM the CPU sees now, one entry per 8KB window at $8000, $A000, $C000 and $E000: {address = the
+// window's CPU address, offset = its offset in PRG-ROM (the iNES header is not counted), or -1 if it is not PRG-ROM}. In
+// ROM offsets, so that the same game on different mappers compares equal.
+static int l_get_prg_map(lua_State *L)
+{
+    lua_createtable(L, 4, 0);
+    for (int i = 0; i < 4; i++) {
+        const uint16_t address = (uint16_t)(0x8000 + i * 0x2000);
+        lua_createtable(L, 0, 2);
+        set_field(L, "address", address);
+        set_field(L, "offset", mapper_debug_prg_offset(address));
+        lua_rawseti(L, -2, i + 1);
+    }
+    return 1;
+}
+
+// emu.getChrMap(): the pattern memory the PPU sees now, one entry per 1KB at PPU $0000, $0400 ... $1C00: {address = the
+// PPU address, offset = its offset in CHR-ROM or CHR-RAM (-1 if the mapper does not say), isRam = it is CHR-RAM}
+static int l_get_chr_map(lua_State *L)
+{
+    size_t rom_size = 0;
+    const bool is_ram = (mapper_debug_chr_rom(&rom_size) == NULL);
+    lua_createtable(L, 8, 0);
+    for (int i = 0; i < 8; i++) {
+        const uint16_t address = (uint16_t)(i * 0x400);
+        lua_createtable(L, 0, 3);
+        set_field(L, "address", address);
+        set_field(L, "offset", mapper_debug_chr_offset(address));
+        lua_pushboolean(L, is_ram);
+        lua_setfield(L, -2, "isRam");
+        lua_rawseti(L, -2, i + 1);
+    }
+    return 1;
+}
+
 // emu.getRomInfo()
 static int l_get_rom_info(lua_State *L)
 {
@@ -1464,6 +1499,8 @@ static void open_emu(lua_State *L)
         {"writeWord", l_write_word},
         {"getState", l_get_state},
         {"getRomInfo", l_get_rom_info},
+        {"getPrgMap", l_get_prg_map},
+        {"getChrMap", l_get_chr_map},
         {"addEventCallback", l_add_event_callback},
         {"removeEventCallback", l_remove_event_callback},
         {"log", l_log},

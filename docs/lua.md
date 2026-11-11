@@ -31,6 +31,8 @@ runs at full speed: every event site costs one predictable branch.
 | `emu.readWord(address, memType, signed)` | little-endian |
 | `emu.write(address, value, memType)` / `emu.writeWord(...)` | writable: internal RAM, work/save RAM, sprite RAM, secondary sprite RAM, palette; others are ignored with a warning |
 | `emu.getState()` | flat table: `cpu.a x y sp ps pc cycleCount`, `ppu.scanline cycle frameCount control mask status videoRamAddr tmpVideoRamAddr xScroll writeToggle`, `frameCount`; the pre-render line is scanline -1 as in Mesen |
+| `emu.getPrgMap()` | ONE extension: 4 entries `{address, offset}`, one per 8KB window at `$8000`, `$A000`, `$C000`, `$E000`: the offset into PRG-ROM (header not counted) that the CPU sees there now, or -1 if it is not PRG-ROM. In ROM offsets, so one game on two mappers compares equal |
+| `emu.getChrMap()` | ONE extension: 8 entries `{address, offset, isRam}`, one per 1KB at PPU `$0000`, `$0400` ... `$1C00`: the offset into CHR-ROM or CHR-RAM (-1 if the mapper does not say) and whether the cartridge has CHR-RAM |
 | `emu.getRomInfo()` | `name`, `path`, `fileCrc32Hash` |
 | `emu.getScriptDataFolder()` | `~/.local/share/one/lua/<script>` (`$XDG_DATA_HOME`; `%APPDATA%\one\lua` on Windows), created when asked for |
 | `emu.log(...)`, `print(...)` | |
@@ -74,6 +76,10 @@ the game made them). Colors are Mesen's: `0xAARRGGBB` with the alpha inverted, s
 **Memory callbacks**: `emu.addMemoryCallback(function, callbackType, startAddress, endAddress)` (end defaults to
 start) calls `function(address, value)` for each CPU read, write or instruction fetch (`exec`) in the range; for a
 read, a number returned replaces the value the CPU gets. Only `nesMemory` (the CPU bus) is supported.
+Timing: a callback runs in the bus cycle of the access, not at the start of the instruction. In a write callback
+`emu.getState()` gives the PPU scanline and dot (`ppu.scanline`, `ppu.cycle`) and the CPU cycle count (`cpu.cycleCount`) of
+the write cycle itself: for `STA abs` three cycles (nine dots) after the opcode fetch that an `exec` callback sees (a script
+makes the PPU run in step with the CPU), so a mid-line CHR bank switch can be placed to the dot (`tests/lua_mapper.lua`).
 `emu.removeMemoryCallback(reference, callbackType, startAddress, endAddress)` removes one. With no memory callback
 the CPU pays nothing more than with no script.
 
