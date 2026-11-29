@@ -68,11 +68,7 @@ static bool cpu_mode;   // $C001 bit 0
 static uint8_t filt;    // A12 filter: M2 falls with A12 low, 0-16; 17 after a $C001 write while full
 static bool reload;     // A12 mode: the next counted pulse reloads the counter
 static uint8_t counter; // A12 mode counter
-static bool timer_on;   // CPU mode: the interval timer runs
-static bool
-    first; // CPU mode: the latch read that starts the first interval is still to come (5 cycles after the $C001 write, 1 if early)
-static bool
-    early; // CPU mode: the first expiry is 4 cycles early (F-087: an A12-mode to CPU-mode $C001 with the A12 filter not full)
+static bool first; // CPU mode: the next latch read is the first after $C001: its interval is 4L+1 cycles even for L = 0
 static bool a12_high; // PPU A12 as the PPU last reported it
 
 // --- time -------------------------------------------------------------------------------------------------------------
@@ -91,9 +87,9 @@ static int64_t
     a12_pend; // a rise of A12 that may count was seen for this tick, which has not been run yet (NEVER: none)
 static int64_t assert_tick; // A12 mode: the tick at which /IRQ asserts, one after the clocking one (NEVER: none: F-050)
 static int64_t tw;          // CPU mode: the tick of the cycle that wrote $C001; t = tick - tw (F-018)
-static int64_t next;        // CPU mode: t of the next expiry (NEVER: none, a latch of 0 is not counted: F-093)
-static int64_t
-    rl; // CPU mode: t of the next latch read, 3 cycles after an expiry (F-091) or every 4 cycles while the latch is 0 (F-094)
+static int64_t ev;          // CPU mode: t of the next event, an expiry or a latch read (NEVER: none)
+static bool
+    ev_read; // CPU mode: EV is a latch read, 3 cycles after an expiry (F-091) or every 4 cycles while the latch is 0 (F-094)
 
 static int64_t tick_of(uint64_t dot)
 {
@@ -118,12 +114,10 @@ static void chip_power_on(void)
     enabled = false;
     irq = false;
     cpu_mode = true; // F-088: the chip powers up in CPU-cycle mode, latch $FF, the counter already running:
-    timer_on = true; // with no $C000 or $C001 write the first expiry is at M2 fall 1018 (t is 9 at the first tick)
-    tw = -9;
+    tw = -9;         // with no $C000 or $C001 write the first expiry is at M2 fall 1018 (t is 9 at the first tick)
+    ev = 4 * (0xFF + 1) + 2;
+    ev_read = false;
     first = false;
-    next = 4 * (0xFF + 1) + 2;
-    rl = NEVER;
-    early = false;
     filt =
         A12_FILTER_FULL; // (not full on the chip at power-on: about 8 after a short power cycle, F-085; full keeps the tests, as in the reference model)
     reload = true;
@@ -214,49 +208,35 @@ static void a12_run(int64_t upto)
     }
 }
 
-// CPU-cycle mode up to tick UPTO (F-018, F-019, F-028, F-031, F-091, F-093, F-094). The first interval takes the latch as it is
-// 5 cycles after the $C001 write (F-087: 1 cycle after it, and 4 cycles shorter). After that the latch is read 3 cycles after each
-// expiry, and the interval is 4L+1 cycles from that read; a latch of 0 gives no expiry, and the latch is read again every 4
-// cycles until it is not 0. Every expiry sets /IRQ if enabled; one while disabled is lost (F-031).
+// CPU-cycle mode up to tick UPTO (F-018, F-019, F-028, F-031, F-091, F-093, F-094). The counter reloads from the latch at a read:
+// the first one 5 cycles after the $C001 write (F-087: 1 cycle after it), then 3 cycles after each expiry. /IRQ expires 4L+1
+// cycles after the read. A latch of 0 gives no expiry (the first read after $C001 excepted: F-093): the latch is read again every
+// 4 cycles until it is not 0 (F-094). Every expiry sets /IRQ if enabled; one while disabled is lost (F-031).
 static void timer_run(int64_t upto)
 {
-    if (!timer_on) {
-        return;
-    }
     const int64_t u = upto - tw;
-    for (;;) {
-        if (rl <= u && rl < next) { // a latch read
-            if (first) {
-                first = false;
-                next = 4 * ((int64_t)latch + 1) + 2 - (early ? 4 : 0);
-                rl = NEVER;
-            } else if (latch == 0) {
-                next = NEVER;
-                rl += 4 *
-                      ((u - rl) / 4 + 1); // (the reads with the latch at 0 change nothing: on to the first one after U)
+    while (ev <= u) {
+        if (ev_read) {
+            if (latch != 0 || first) {
+                ev += 4 * (int64_t)latch + 1; // the expiry
+                ev_read = false;
             } else {
-                next = rl + 4 * (int64_t)latch + 1;
-                rl = NEVER;
+                ev += 4 *
+                      ((u - ev) / 4 + 1); // (the reads with the latch at 0 change nothing: on to the first one after U)
             }
-        } else if (next <= u) { // an expiry
-            if (rl == NEVER && latch != 0) {
-                // the steady state: the read 3 cycles after an expiry gives the same interval, so the expiries up to U in one step
-                const int64_t period = 4 * ((int64_t)latch + 1);
-                const int64_t last = next + (u - next) / period * period;
-                if (enabled) {
-                    set_irq(true);
-                }
-                next = last + period;
-                rl = (last + 3 <= u) ? NEVER : last + 3;
-            } else {
-                if (enabled) {
-                    set_irq(true);
-                }
-                rl = next + 3;
-                next += 4 * ((int64_t)latch + 1); // (provisional: the read at RL decides)
-            }
+            first = false;
         } else {
-            break;
+            int64_t last = ev;
+            if (latch != 0) {
+                // the steady state (a read gives the interval the expiry had): the expiries up to U in one step
+                const int64_t period = 4 * ((int64_t)latch + 1);
+                last += (u - ev) / period * period;
+            }
+            if (enabled) {
+                set_irq(true);
+            }
+            ev = last + 3;
+            ev_read = true;
         }
     }
 }
@@ -268,16 +248,10 @@ static void update_wake(void)
     if (a12_pend < w) {
         w = a12_pend;
     }
-    if (timer_on && enabled && !irq) {
-        int64_t due =
-            next; // (the t of the next expiry that can happen with the latch as it is now: a write asks again)
-        if (rl != NEVER) {
-            if (first) {
-                due = 4 * ((int64_t)latch + 1) + 2 - (early ? 4 : 0);
-            } else {
-                due =
-                    (latch == 0) ? NEVER : rl + 4 * (int64_t)latch + 1; // (the read at RL replaces the expiry in NEXT)
-            }
+    if (cpu_mode && enabled && !irq) {
+        int64_t due = ev; // (the expiry that comes first with the latch as it is now: a write asks again)
+        if (ev_read) {
+            due = (latch != 0 || first) ? ev + 4 * (int64_t)latch + 1 : NEVER;
         }
         if (due != NEVER && tw + due < w) {
             w = tw + due;
@@ -340,18 +314,16 @@ static void write_c001(uint8_t value)
 {
     // Every write restarts the counter in the mode it selects and carries nothing over from the other mode (F-024, F-026,
     // F-057); it never releases /IRQ (F-025)
-    const bool early_switch = (value & BIT_0) != 0 && !cpu_mode && filt < A12_FILTER_FULL; // F-087
+    const bool early = (value & BIT_0) != 0 && !cpu_mode && filt < A12_FILTER_FULL; // F-087
     cpu_mode = (value & BIT_0) != 0;
     assert_tick = NEVER;
     if (cpu_mode) {
-        early = early_switch; // the first CPU-mode expiry then comes 4 cycles early
-        timer_on = true;
-        tw = ticks; // the tick that ends this write cycle is t = 0
-        next = NEVER;
+        tw = ticks;         // the tick that ends this write cycle is t = 0
+        ev = early ? 1 : 5; // the first latch read (F-087: the first expiry then comes 4 cycles early)
+        ev_read = true;
         first = true;
-        rl = early ? 1 : 5;
     } else {
-        timer_on = false; // a pending CPU-mode expiry is cancelled (F-057)
+        ev = NEVER; // a pending CPU-mode expiry is cancelled (F-057)
         reload = true;
         if (filt == A12_FILTER_FULL) {
             filt = A12_FILTER_HELD; // F-052: the next rising edge then does not clock
@@ -495,11 +467,9 @@ static void rambo1_state(state_io *io)
     STATE(io, filt);
     STATE(io, reload);
     STATE(io, counter);
-    STATE(io, timer_on);
     STATE(io, first);
-    STATE(io, next);
-    STATE(io, rl);
-    STATE(io, early);
+    STATE(io, ev);
+    STATE(io, ev_read);
     STATE(io, a12_high);
     STATE(io, ticks);
     STATE(io, wake);
