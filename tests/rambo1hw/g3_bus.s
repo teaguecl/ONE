@@ -7,6 +7,7 @@
 
 rom_title: .asciiz "RAMBO-1 G3: BUS BEHAVIOUR"
 rom_note:  .asciiz "ANY START. PRG OE = RAMBO CE."
+rom_rev:   .asciiz "REV 1"
 
 test_table:
         TEST t_noconf,   n_noconf,   $FF        ; 0

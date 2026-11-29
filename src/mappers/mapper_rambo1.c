@@ -19,7 +19,7 @@
 
 /* Tengen RAMBO-1 (337006, iNES mapper 64: Klax, Rolling Thunder, Shinobi, Skull & Crossbones, Xybots, Gauntlet, Road Runner,
  * Hard Drivin'). Written from Chris's own measurements of one chip (the RAMBO-1 emulator guide, datasheet and findings F-001 to
- * F-090, as of the research repo's commit 544ca1b; the finding numbers in the comments are his), not from another emulator.
+ * F-100, as of the research repo's commit 19f0612; the finding numbers in the comments are his), not from another emulator.
  *
  * The chip is modeled as it is: a state machine that sees CPU writes and, once per M2 cycle, the level of PPU A12 at the M2
  * falling edge. In each CPU cycle the writes come first, then the tick (the cpu_tick hook, called at the end of the cycle).
@@ -30,7 +30,8 @@
  *     $A000 bit 0: mirroring (0 vertical, 1 horizontal), $A001 nothing
  *     $C000 IRQ latch, $C001 bit 0: 1 = CPU-cycle mode (every write restarts the counter)
  *     $E000 release /IRQ and disable, $E001 enable
- *   Power on: /IRQ asserted, all PRG windows bank $1F, CHR 1 KB layout with every window bank 0, vertical mirroring, latch $FF.
+ *   Power on: /IRQ asserted, all PRG windows bank $1F, CHR 1 KB layout with every window bank 0, vertical mirroring, latch $FF,
+ *   $8000 = index F with P = 1 (a $8001 write before any $8000 write goes to RF, F-096).
  *   The console's RESET button does not touch the mapper (this file has no reset hook). */
 
 #include <assert.h>
@@ -68,7 +69,8 @@ static uint8_t filt;    // A12 filter: M2 falls with A12 low, 0-16; 17 after a $
 static bool reload;     // A12 mode: the next counted pulse reloads the counter
 static uint8_t counter; // A12 mode counter
 static bool timer_on;   // CPU mode: the interval timer runs
-static bool next_valid; // CPU mode: next is set (5 cycles after the $C001 write, 1 if early)
+static bool
+    first; // CPU mode: the latch read that starts the first interval is still to come (5 cycles after the $C001 write, 1 if early)
 static bool
     early; // CPU mode: the first expiry is 4 cycles early (F-087: an A12-mode to CPU-mode $C001 with the A12 filter not full)
 static bool a12_high; // PPU A12 as the PPU last reported it
@@ -89,7 +91,9 @@ static int64_t
     a12_pend; // a rise of A12 that may count was seen for this tick, which has not been run yet (NEVER: none)
 static int64_t assert_tick; // A12 mode: the tick at which /IRQ asserts, one after the clocking one (NEVER: none: F-050)
 static int64_t tw;          // CPU mode: the tick of the cycle that wrote $C001; t = tick - tw (F-018)
-static int64_t next;        // CPU mode: t of the next expiry
+static int64_t next;        // CPU mode: t of the next expiry (NEVER: none, a latch of 0 is not counted: F-093)
+static int64_t
+    rl; // CPU mode: t of the next latch read, 3 cycles after an expiry (F-091) or every 4 cycles while the latch is 0 (F-094)
 
 static int64_t tick_of(uint64_t dot)
 {
@@ -106,7 +110,7 @@ static void set_irq(bool on)
 
 static void chip_power_on(void)
 {
-    ctrl = BIT_5; // K = 1: the 1 KB CHR layout
+    ctrl = 0xEF; // F-096: index F, P = 1, K = 1 (the 1 KB CHR layout); C is not observable
     memset(reg, 0, sizeof(reg));
     reg[6] = reg[7] = reg[15] = 0x1F;
     mirror = 0;
@@ -116,8 +120,9 @@ static void chip_power_on(void)
     cpu_mode = true; // F-088: the chip powers up in CPU-cycle mode, latch $FF, the counter already running:
     timer_on = true; // with no $C000 or $C001 write the first expiry is at M2 fall 1018 (t is 9 at the first tick)
     tw = -9;
-    next_valid = true;
+    first = false;
     next = 4 * (0xFF + 1) + 2;
+    rl = NEVER;
     early = false;
     filt =
         A12_FILTER_FULL; // (not full on the chip at power-on: about 8 after a short power cycle, F-085; full keeps the tests, as in the reference model)
@@ -209,27 +214,50 @@ static void a12_run(int64_t upto)
     }
 }
 
-// CPU-cycle mode up to tick UPTO (F-018, F-019, F-028, F-031): the first interval takes the latch as it is 5 cycles after the
-// write (F-087: 1 cycle after it, and 4 cycles shorter); every expiry sets /IRQ if enabled, and one while disabled is lost (F-031)
+// CPU-cycle mode up to tick UPTO (F-018, F-019, F-028, F-031, F-091, F-093, F-094). The first interval takes the latch as it is
+// 5 cycles after the $C001 write (F-087: 1 cycle after it, and 4 cycles shorter). After that the latch is read 3 cycles after each
+// expiry, and the interval is 4L+1 cycles from that read; a latch of 0 gives no expiry, and the latch is read again every 4
+// cycles until it is not 0. Every expiry sets /IRQ if enabled; one while disabled is lost (F-031).
 static void timer_run(int64_t upto)
 {
     if (!timer_on) {
         return;
     }
-    if (!next_valid) {
-        if (tw + (early ? 1 : 5) > upto) {
-            return;
+    const int64_t u = upto - tw;
+    for (;;) {
+        if (rl <= u && rl < next) { // a latch read
+            if (first) {
+                first = false;
+                next = 4 * ((int64_t)latch + 1) + 2 - (early ? 4 : 0);
+                rl = NEVER;
+            } else if (latch == 0) {
+                next = NEVER;
+                rl += 4 *
+                      ((u - rl) / 4 + 1); // (the reads with the latch at 0 change nothing: on to the first one after U)
+            } else {
+                next = rl + 4 * (int64_t)latch + 1;
+                rl = NEVER;
+            }
+        } else if (next <= u) { // an expiry
+            if (rl == NEVER && latch != 0) {
+                // the steady state: the read 3 cycles after an expiry gives the same interval, so the expiries up to U in one step
+                const int64_t period = 4 * ((int64_t)latch + 1);
+                const int64_t last = next + (u - next) / period * period;
+                if (enabled) {
+                    set_irq(true);
+                }
+                next = last + period;
+                rl = (last + 3 <= u) ? NEVER : last + 3;
+            } else {
+                if (enabled) {
+                    set_irq(true);
+                }
+                rl = next + 3;
+                next += 4 * ((int64_t)latch + 1); // (provisional: the read at RL decides)
+            }
+        } else {
+            break;
         }
-        next = 4 * ((int64_t)latch + 1) + 2 - (early ? 4 : 0);
-        next_valid = true;
-    }
-    if (tw + next <= upto) {
-        const int64_t interval = 4 * ((int64_t)latch + 1);
-        const int64_t count = (upto - tw - next) / interval + 1;
-        if (enabled) {
-            set_irq(true);
-        }
-        next += count * interval;
     }
 }
 
@@ -241,9 +269,18 @@ static void update_wake(void)
         w = a12_pend;
     }
     if (timer_on && enabled && !irq) {
-        const int64_t due = tw + (next_valid ? next : (early ? 1 : 5));
-        if (due < w) {
-            w = due;
+        int64_t due =
+            next; // (the t of the next expiry that can happen with the latch as it is now: a write asks again)
+        if (rl != NEVER) {
+            if (first) {
+                due = 4 * ((int64_t)latch + 1) + 2 - (early ? 4 : 0);
+            } else {
+                due =
+                    (latch == 0) ? NEVER : rl + 4 * (int64_t)latch + 1; // (the read at RL replaces the expiry in NEXT)
+            }
+        }
+        if (due != NEVER && tw + due < w) {
+            w = tw + due;
         }
     }
     wake = w;
@@ -310,7 +347,9 @@ static void write_c001(uint8_t value)
         early = early_switch; // the first CPU-mode expiry then comes 4 cycles early
         timer_on = true;
         tw = ticks; // the tick that ends this write cycle is t = 0
-        next_valid = false;
+        next = NEVER;
+        first = true;
+        rl = early ? 1 : 5;
     } else {
         timer_on = false; // a pending CPU-mode expiry is cancelled (F-057)
         reload = true;
@@ -457,8 +496,9 @@ static void rambo1_state(state_io *io)
     STATE(io, reload);
     STATE(io, counter);
     STATE(io, timer_on);
-    STATE(io, next_valid);
+    STATE(io, first);
     STATE(io, next);
+    STATE(io, rl);
     STATE(io, early);
     STATE(io, a12_high);
     STATE(io, ticks);

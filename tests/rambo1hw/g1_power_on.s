@@ -1,10 +1,11 @@
 ; Group 1: power-on state of the RAMBO-1 (design: docs/test_rom_design.md, section 5).
 ; Valid only after a power cycle: nothing here writes a mapper register before the checks, and the reset button leaves
-; the mapper as it was. Hardware expectations: docs/findings.md F-001 to F-004, F-034, F-035.
+; the mapper as it was. Hardware expectations: docs/findings.md F-001 to F-004, F-034, F-035, F-096.
 .include "common/vars.inc"
 
 rom_title: .asciiz "RAMBO-1 G1: POWER-ON STATE"
 rom_note:  .asciiz "POWER-CYCLE FIRST. A RESET GIVES FALSE FAILS."
+rom_rev:   .asciiz "REV 2  2026-11-15"
 
 test_table:
         TEST t_irq,   n_irq,   $FF
@@ -12,6 +13,7 @@ test_table:
         TEST t_chr,   n_chr,   $FF
         TEST t_mir,   n_mir,   $FF
         TEST t_latch, n_latch, $FF
+        TEST t_idx,   n_idx,   $FF
         .word 0
 
 n_irq:   .asciiz "IRQ ASSERTED AT POWER-ON"
@@ -19,6 +21,7 @@ n_prg:   .asciiz "PRG BANK 1F AT POWER-ON"
 n_chr:   .asciiz "CHR BANK 0 AT POWER-ON"
 n_mir:   .asciiz "MIRRORING VERTICAL"
 n_latch: .asciiz "IRQ LATCH FF (CPU MODE)"
+n_idx:   .asciiz "$8001 FIRST WRITES RF"
 
 .segment "CODE"
 
@@ -157,6 +160,39 @@ t_latch: lda #0
         lda #79
         sta det1
         lda #2
+        rts
+
+; The control register powers up as index F with P = 1 (F-096, measured on 9 of 9 cold starts; the model had assumed index 0, P = 0): a $8001 write BEFORE any $8000
+; write lands in RF, the bank register of the $8000 window when P = 1. So $8000 shows the new bank, $C000 (R6) stays $1F and CHR bank 0 (R0) is untouched.
+; MUST be the last test of G1: it changes RF. code 2: byte at $8000 wrong (GOT it, EXP 5: a CHR-first chip would leave $1F); code 3: $C000 window not $1F; code 4: CHR window 0 not bank 0.
+t_idx:  lda #5
+        sta MAP_BANKDATA        ; no $8000 write before this one
+        lda $8000
+        cmp #5
+        bne @b0
+        lda $C000
+        cmp #$1F
+        bne @b1
+        lda #0
+        jsr chr_id
+        cmp #0
+        bne @b2
+        lda #0
+        rts
+@b0:    sta det0
+        lda #5
+        sta det1
+        lda #2
+        rts
+@b1:    sta det0
+        lda #$1F
+        sta det1
+        lda #3
+        rts
+@b2:    sta det0
+        lda #0
+        sta det1
+        lda #4
         rts
 
 .include "common/lib.s"

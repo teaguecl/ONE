@@ -14,6 +14,7 @@ CUSTOM_NMI = 1
 
 rom_title: .asciiz "RAMBO-1 G6: RASTER AND PPU"
 rom_note:  .asciiz "POWER-ON OR RESET. ANY START."
+rom_rev:   .asciiz "REV 1"
 
 .zeropage
 frames:  .res 1                 ; NMI counter

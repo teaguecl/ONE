@@ -1,5 +1,5 @@
 ; Group 4: CPU-cycle IRQ (design: docs/test_rom_design.md, sections 5 and 5.1).
-; Hardware expectations: F-018 to F-020, F-024, F-025, F-028 to F-031, F-054, F-057.
+; Hardware expectations: F-018 to F-020, F-024, F-025, F-028 to F-031, F-054, F-057, F-091 to F-094.
 ;
 ; Timing method (interrupt-PC capture): after the `$C001` write a sled of NOPs runs with interrupts enabled. The handler
 ; reads the interrupted PC off the stack, so the expiry time is known in units of one NOP (2 cycles). The same trial is
@@ -14,6 +14,7 @@ CUSTOM_IRQ = 1
 
 rom_title: .asciiz "RAMBO-1 G4: CPU-CYCLE IRQ"
 rom_note:  .asciiz "POWER-ON OR RESET. ANY START."
+rom_rev:   .asciiz "REV 2  2026-11-15"
 
 .zeropage
 mvA:    .res 2                  ; trial routine A / B (B has the extra 3-cycle BIT)
@@ -52,6 +53,8 @@ test_table:
         TEST t_e1cyc,    n_e1cyc,    0          ; 10
         TEST t_e0cyc,    n_e0cyc,    0          ; 11
         TEST t_f87,      n_f87,      0          ; 12
+        TEST t_l0,       n_l0,       $FF        ; 13
+        TEST t_lrd,      n_lrd,      $FF        ; 14
         .word 0
 
 n_release: .asciiz "IRQ RELEASE AND DISABLE"
@@ -67,6 +70,8 @@ n_abs:     .asciiz "FIRST EXPIRY ABSOLUTE"
 n_e1cyc:   .asciiz "E001 IN EXPIRY CYCLE"
 n_e0cyc:   .asciiz "E000 IN EXPIRY CYCLE"
 n_f87:     .asciiz "A12 TO CPU, FILTER LOW"
+n_l0:      .asciiz "LATCH 0: ONE EXPIRY"
+n_lrd:     .asciiz "LATCH READ AT EXPIRY+3"
 
 L_tab:   .byte 0, 1, 2, 3, 4, 8, 16, 40, 255
 expd_lo: .byte 4, 4, 4, 4, 16, 32, 96, $5C      ; tau(L[i+1]) - tau(L[i]) = 4 x (L[i+1] - L[i])
@@ -1087,5 +1092,132 @@ t_f87:
         sta det1
         lda #3
         rts
+
+; ---------------------------------------------------------------- 14: latch 0 gives ONE expiry per `$C001` in CPU mode (F-093, run 64)
+; L = 0, enabled. A handler acknowledges (`$E000`), re-enables (`$E001`) and counts every interrupt; 400 cycles of NOPs run with interrupts enabled.
+; The chip expires once (6 cycles after the `$C001`) and then never again; an emulator that repeats the interval every 4(L+1) = 4 cycles takes a dozen interrupts.
+; The handler stops re-enabling after 8 interrupts, so a chip (or emulator) that repeats every 4 cycles cannot starve the NOPs for ever (the interval is shorter than the handler).
+; Control: L = 8 does repeat (period 36, longer than the handler's ~31 cycles), at least 5 interrupts in 400 cycles.
+; Code 2: GOT = interrupts with L = 0 (EXPECTED 1; 0 = none at all, 8 = it repeats). Code 3: control GOT < 5 (the harness).
+h_cnt:
+        sta MAP_IRQOFF
+        inc irq_count
+        lda irq_count
+        cmp #8
+        bcs @done
+        sta MAP_IRQON           ; re-enable (the data is ignored)
+@done:  rti
+
+l0run:                          ; t0 = latch -> A = interrupts counted in 400 cycles
+        sei
+        sta MAP_IRQOFF
+        lda t0
+        sta MAP_IRQLATCH
+        lda #0
+        sta irq_count
+        lda #1
+        sta MAP_IRQMODE         ; CPU mode, cycle 0
+        sta MAP_IRQON
+        cli
+        ldx #80                 ; about 400 cycles (5 per pass), interrupted by the handler
+@w:     dex
+        bne @w
+        sei
+        sta MAP_IRQOFF
+        lda irq_count
+        rts
+
+t_l0:   SETIRQ h_cnt
+        lda #0
+        sta t0
+        jsr l0run
+        cmp #1
+        beq @ctl
+        sta det0
+        lda #1
+        sta det1
+        lda #2
+        rts
+@ctl:   lda #8
+        sta t0
+        jsr l0run
+        cmp #5
+        bcs @ok
+        sta det0
+        lda #5
+        sta det1
+        lda #3
+        rts
+@ok:    lda #0
+        rts
+
+; ---------------------------------------------------------------- 15: the latch for the next interval is read 3 cycles after an expiry (F-091, F-092; run 61)
+; L = 9, interrupts disabled at the chip, so the first expiry (cycle 42 after `$C001`) is lost. `$C000` := 1 is written in cycle W (44, 45, 46 or 47), then `$E001`
+; 4 cycles later, then a sled of NOPs. A write up to cycle 45 is used for the next interval: the next expiry comes at 42 + 4(1+1) = 50, an interrupt within the first NOPs;
+; a write from cycle 46 on is too late: the old latch 9 is used, next expiry 42 + 40 = 82, an interrupt about 15 NOPs into the sled. A chip that reads the latch at the expiry
+; (cycle 42) would put the boundary before 44. Code 2..5: trial W = 44..47 wrong; GOT = NOP index of the interrupt ($FF none), EXPECTED 0 (new latch) or $0F (old latch).
+.macro LRD name, sled, kind, M
+name:
+        sei
+        sta MAP_IRQOFF
+        lda #9
+        sta MAP_IRQLATCH
+        lda #0
+        sta irq_count
+        ldy #0
+        lda #1
+        cli
+        sta MAP_IRQMODE         ; cycle 0
+        .repeat M
+        nop
+        .endrepeat
+.if kind = 0
+        sta MAP_IRQLATCH,y      ; latch := 1 in cycle 5 + 2M
+.else
+        sta MAP_IRQLATCH        ; latch := 1 in cycle 4 + 2M
+.endif
+        sta MAP_IRQON           ; enable 4 cycles later
+sled:
+        .repeat 40
+        nop
+        .endrepeat
+        sei
+        rts
+.endmacro
+
+LRD r_l44, sl_l44, 1, 20        ; cycle 44: new latch
+LRD r_l45, sl_l45, 0, 20        ; cycle 45: new latch
+LRD r_l46, sl_l46, 1, 21        ; cycle 46: old latch
+LRD r_l47, sl_l47, 0, 21        ; cycle 47: old latch
+
+; run one trial; lo..hi = accepted NOP index (hi exclusive); code = failure code; expected = value shown in det1
+.macro LRDTRIAL routine, sled, lo, hi, code, expected
+        .local @bad, @done
+        SETIRQ h_plain
+        lda #0
+        sta t5
+        jsr routine
+        SETSLED sled
+        jsr calc_k
+        bcs @bad
+        sta det0
+        cmp #lo
+        bcc @bad
+        cmp #hi
+        bcc @done
+@bad:   lda #expected
+        sta det1
+        lda #code
+        rts
+@done:
+.endmacro
+
+t_lrd:  LRDTRIAL r_l44, sl_l44, 0, 5, 2, 0
+        LRDTRIAL r_l45, sl_l45, 0, 5, 3, 0
+        LRDTRIAL r_l46, sl_l46, 10, 21, 4, 15
+        LRDTRIAL r_l47, sl_l47, 10, 21, 5, 15
+        lda #0
+        rts
+
 
 .include "common/lib.s"

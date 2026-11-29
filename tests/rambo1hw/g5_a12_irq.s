@@ -12,6 +12,7 @@
 
 rom_title: .asciiz "RAMBO-1 G5: A12-MODE IRQ"
 rom_note:  .asciiz "POWER-ON OR RESET. ANY START."
+rom_rev:   .asciiz "REV 1"
 
 .zeropage
 wpos:   .res 1                  ; write wval to $C000 after this many pulses ($FF = never)

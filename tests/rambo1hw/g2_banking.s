@@ -5,6 +5,7 @@
 
 rom_title: .asciiz "RAMBO-1 G2: BANKING AND DECODE"
 rom_note:  .asciiz "ANY START. USES 256K PRG, 256K CHR."
+rom_rev:   .asciiz "REV 1"
 
 ; test indices (0-based) are used as dependencies
 test_table:

@@ -1,5 +1,5 @@
 ; Shared test framework for the RAMBO-1 test ROMs (assembled into each ROM; included after the tests).
-; The ROM source must define: test_table, rom_title, rom_note (zero-terminated strings).
+; The ROM source must define: test_table, rom_title, rom_note (zero-terminated strings); it should define rom_rev ("REV n" and a date) before including this file.
 
 .segment "HEADER"
         ; iNES 2.0: mapper 64, PRG 256 KiB, CHR 256 KiB, header mirroring horizontal (the chip powers on vertical)
@@ -256,6 +256,10 @@ main:
         jsr newline
         PRINT rom_note
         jsr newline
+.ifdef rom_rev
+        PRINT rom_rev           ; the revision line: how to tell builds apart (rom/README.txt, revision history)
+        jsr newline
+.endif
         jsr newline
         lda #<test_table
         sta rptr
