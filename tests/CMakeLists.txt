@@ -359,6 +359,13 @@ if(TARGET one-debugger)
         endif()
     endforeach()
 endif()
+# The RAMBO-1 mapper against the Verilog model of the chip's die (the research repository: $RAMBO_HANDOFF or ~/develop/rambo/software/handoff,
+# and iverilog; skipped without them): the same bus stimulus, /IRQ and the bank pins compared cycle by cycle, with A12 given to the mapper
+# as it happens and as PPU catch-up gives it (tests/rambo1_netlist/)
+if(Python3_FOUND)
+    add_test(NAME rambo1_netlist COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/rambo1_netlist/compare.py --seeds 12)
+    set_tests_properties(rambo1_netlist PROPERTIES LABELS "smoke;slow" TIMEOUT 300 SKIP_RETURN_CODE 77)
+endif()
 # Dig Dug II (Japan) has mapper 64 in its iNES header but is a Namco 108 game: the CRC-32 override in mapper.c (commercial_games/ is not in
 # the repository: skipped without it)
 if(TARGET one AND EXISTS "${ONE_ROOT}/commercial_games/Dig Dug II (Japan).zip")
