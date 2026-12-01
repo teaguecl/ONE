@@ -30,11 +30,10 @@
 #include "cpu.h"
 #include "libco/libco.h"
 #include "ppu.h"
-#include "rp2a03.h"
 #include "video.h"
 #include "zipfile.h"
 
-#define FORMAT_VERSION 3
+#define FORMAT_VERSION 4
 #define MAGIC          "ONESTATE"
 #define SLOTS          9
 
@@ -148,6 +147,8 @@ static void run_modules(state_io *io)
     video_state(io);
     io->section = "input";
     input_state(io);
+    io->section = "audio";
+    audio_state(io);
     cheats_state(io); // (saves nothing: Game Genie codes are not machine state)
 }
 
@@ -522,7 +523,7 @@ static void apply_load(void)
     free_load();
     cpu_state_restart(load_hook_first);
     ppu_state_restart();
-    rp2a03_init(); // a fresh APU coroutine starts at the top of its per-cycle loop, where the old one was
+    rp2a03_state_restart(); // (the mixer's sample in progress is the state's)
     load_count++;
     script_event(SCRIPT_EVENT_STATE_LOADED);
 }

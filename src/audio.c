@@ -18,6 +18,7 @@
 */
 #include "log.h"
 #include "audio.h"
+#include "savestate.h"
 #include "settings.h"
 #include <stdio.h>
 #include <math.h>
@@ -331,4 +332,16 @@ void audio_sample(float level)
         }
     }
 #endif
+}
+
+// The filters' history is part of the sound the next sample has: a state that leaves it out makes the sound after a
+// load differ from the sound after the same frames run straight through (a click, and netplay's rollback).
+// The rest of this file is the output (settings, buffers, the device), not the machine.
+void audio_state(state_io *io)
+{
+    STATE(io, hp90_x);
+    STATE(io, hp90_y);
+    STATE(io, hp440_x);
+    STATE(io, hp440_y);
+    STATE(io, lp_y);
 }

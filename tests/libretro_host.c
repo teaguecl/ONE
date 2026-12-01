@@ -129,18 +129,27 @@ static void audio_sample(int16_t l, int16_t r)
     audio_frames++;
 }
 
+static uint64_t audio_hash; // of every sample since the test cleared it
+
 static size_t audio_batch(const int16_t *data, size_t frames)
 {
-    (void)data;
+    for (size_t i = 0; i < 2 * frames; i++) {
+        audio_hash = (audio_hash ^ (uint16_t)data[i]) * 1099511628211ull;
+    }
     audio_frames += frames;
     return frames;
 }
 
 static void input_poll(void) {}
 
+static bool pad_noise;     // the state test: port 0's buttons follow the frame number (so the game makes sound)
+static unsigned pad_frame; // set by the test before each frame
 static int16_t input_state(unsigned port, unsigned device, unsigned index, unsigned id)
 {
     (void)index;
+    if (pad_noise && port == 0 && device == RETRO_DEVICE_JOYPAD) {
+        return (int16_t)((((pad_frame / 3) * 2654435761u) >> (id + 8)) & 1);
+    }
     if (port == 1 && device == RETRO_DEVICE_LIGHTGUN) {
         switch (id) {
         case RETRO_DEVICE_ID_LIGHTGUN_SCREEN_X: return (int16_t)gun_x;
@@ -356,25 +365,44 @@ int main(int argc, char **argv)
     CHECK(retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM) != NULL &&
               retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM) == 2048,
           "system RAM");
-    for (int i = 0; i < 100; i++) {
+    // RetroArch's netplay asks for the size right after the game is loaded, and refuses to start when it is 0
+    size_t size_at_load = retro_serialize_size();
+    CHECK(size_at_load > 1000, "state size before the first frame: %zu", size_at_load);
+    pad_noise = true;
+    for (int i = 0; i < 20; i++) { // (the buttons make the game beep: the filters have a history to save)
+        pad_frame = (unsigned)i;
         retro_run();
     }
     size_t size = retro_serialize_size();
     CHECK(size > 1000, "state size %zu", size);
+    CHECK(size == size_at_load, "state size %zu after 100 frames, %zu at load", size, size_at_load);
     uint8_t *state = malloc(size);
     CHECK(retro_serialize(state, size), "retro_serialize");
     audio_frames = 0;
+    uint64_t hash_a = 0;
+    audio_hash = 1469598103934665603ull;
     for (int i = 0; i < 100; i++) {
+        pad_frame = 20 + (unsigned)i;
         retro_run();
+        if (i == 4) {
+            hash_a = audio_hash; // the first frames after the state: the sound there is the filters' history
+        }
     }
     uint32_t after_a = crc(last_picture, 256 * 240);
     uint64_t audio_a = audio_frames;
     CHECK(retro_serialize_size() == size, "the state size changed");
     CHECK(retro_unserialize(state, size), "retro_unserialize");
     audio_frames = 0;
+    audio_hash = 1469598103934665603ull;
+    uint64_t hash_b = 0;
     for (int i = 0; i < 100; i++) {
+        pad_frame = 20 + (unsigned)i;
         retro_run();
+        if (i == 4) {
+            hash_b = audio_hash;
+        }
     }
+    CHECK(hash_b == hash_a, "the sound after loading the state differs (the filters' history and the mixer are state)");
     CHECK(crc(last_picture, 256 * 240) == after_a, "the picture after loading the state differs");
     CHECK(audio_frames == audio_a, "the sound after loading the state differs (%llu, %llu)",
           (unsigned long long)audio_frames, (unsigned long long)audio_a);
@@ -393,6 +421,7 @@ int main(int argc, char **argv)
     CHECK(retro_serialize(third, size) && memcmp(again, third, size) == 0, "states of the same frame differ");
     free(again);
     free(third);
+    pad_noise = false;
     // reset and cheats must not break the run (a code that changes a ROM byte, then none)
     retro_reset();
     retro_cheat_set(0, true, "SXIOPO");

@@ -52,10 +52,12 @@ bool state_loading(const state_io *io); // true when the values have just been l
 // The modules' state functions
 void cpu_state(state_io *io); // also the APU (rp2a03.c is part of cpu.c)
 void rp2a03_state(state_io *io);
+void rp2a03_state_restart(void); // after a load: the mixer follows the sound device again
 void ppu_state(state_io *io);
 void mapper_state(state_io *io);
 void video_state(state_io *io);
 void input_state(state_io *io); // the lag frame counter
+void audio_state(state_io *io); // the output filters' history
 
 // Restart the emulation coroutines from loaded variables (savestate.c, while loading)
 void cpu_state_restart(bool boundary_hook_first);
@@ -98,6 +100,8 @@ bool savestate_load_file(const char *path);
 // retro_serialize() / retro_unserialize() can work at once (savestate_save_buffer(), savestate_load_memory()).
 // savestate_stop_at_quiet() asks the emulation to call HOOK (in the CPU coroutine, at an instruction boundary) at the
 // first quiet point after the one it is at now (a whole frame later at most); HOOK gives control back to the host.
+void savestate_power_on_reset(
+    void); // power-on: the machine's variables back to their values at the start of the process
 void savestate_stop_at_quiet(void (*hook)(void));
 // PPU catch-up (FEATURE_PPU_CATCHUP): does a request need the PPU where the CPU is, now or very soon? A save asked for
 // at a frame (--state-save --state-frame N) does not until it is within two frames of it (the CPU can be a whole frame

@@ -273,6 +273,14 @@ void rp2a03_init()
     mixer_init();
 }
 
+// After a state is loaded: the sample being formed (phase, sum, count) is the state's own; the rest follows the device
+void rp2a03_state_restart(void)
+{
+    audio_on = audio_active();
+    audio_step = audio_samples_per_cycle();
+    mix_key = UINT32_MAX;
+}
+
 void rp2a03_cleanup() {}
 
 #ifndef APU_RESET_4017_DELAY
@@ -1274,16 +1282,17 @@ void rp2a03_state(state_io *io)
     for (int i = 0; i < 4; i++) {
         channels[i]->name = names[i];
     }
+    // the sample being formed: loading a state continues the same sound (netplay's rollback replays frames)
+    STATE(io, audio_phase);
+    STATE(io, audio_sum);
+    STATE(io, audio_count);
     // not the machine: the sound output and the --apu-log file
     STATE_SKIP(dma_seen); // debugger information (the last OAM DMA)
     STATE_SKIP(dma_last_page);
     STATE_SKIP(dma_last_frame);
     STATE_SKIP(expansion_level); // (a mapper pushes it again: rp2a03_set_expansion())
     STATE_SKIP(audio_on);
-    STATE_SKIP(audio_phase);
-    STATE_SKIP(audio_step);
-    STATE_SKIP(audio_sum);
-    STATE_SKIP(audio_count);
+    STATE_SKIP(audio_step); // (the rate control's: it follows the sound device)
     STATE_SKIP(mix_key);
     STATE_SKIP(mix_level);
     STATE_SKIP(apu_log);

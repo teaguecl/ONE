@@ -55,6 +55,7 @@ static retro_input_state_t input_state_cb;
 
 static bool game_loaded = false;
 static bool frame_ready = false;
+static bool frames_run = false; // a frame has been run since the game was loaded
 static size_t state_size = 0;           // retro_serialize_size(): the same for every state of a game
 static uint32_t picture[VIDEO_WIDTH * VIDEO_HEIGHT];
 
@@ -288,6 +289,7 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game)
         return false;
     }
     state_size = 0;
+    frames_run = false;
     game_loaded = true;
     return true;
 }
@@ -367,6 +369,7 @@ RETRO_API void retro_run(void)
         environment_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &geometry);
     }
 
+    frames_run = true;
     frame_ready = false;
     sched_reset(); // (the host coroutine is whatever thread the frontend calls us on)
     savestate_stop_at_quiet(quiet_reached);
@@ -410,6 +413,18 @@ RETRO_API size_t retro_serialize_size(void)
     if (state_size == 0) {
         uint8_t *data;
         size_t size;
+        if (!frames_run) {
+            // Before the first frame the machine is not at a quiet point, but RetroArch's netplay asks for the size
+            // right after the game is loaded and refuses to start when it is 0: run the first frame unseen (no
+            // picture, no sound, no input), which both peers of a netplay game do alike.
+            frame_ready = false;
+            sched_reset();
+            savestate_stop_at_quiet(quiet_reached);
+            sched_resume(cpu_get_thread());
+            const int16_t *mono;
+            (void)audio_take_buffer(&mono);
+            frames_run = true;
+        }
         if (savestate_save_buffer(&data, &size)) {
             state_size = size;
             free(data);
