@@ -36,12 +36,25 @@ static void expect(const char *what, int ok)
     }
 }
 
+// The window ONE opened: ID 1 in SDL2, but sdl2-compat (SDL2 on top of SDL3, what MSYS2 installs as SDL2 now) numbers windows
+// from a counter shared with other SDL objects
+static SDL_Window *the_window(void)
+{
+    for (Uint32 id = 1; id < 1000; id++) {
+        SDL_Window *w = SDL_GetWindowFromID(id);
+        if (w != NULL) {
+            return w;
+        }
+    }
+    return NULL;
+}
+
 static unsigned char *rgb;
 static int out_w, out_h;
 
 static void read_window(void)
 {
-    SDL_Renderer *renderer = SDL_GetRenderer(SDL_GetWindowFromID(1));
+    SDL_Renderer *renderer = SDL_GetRenderer(the_window());
     SDL_GetRendererOutputSize(renderer, &out_w, &out_h);
     SDL_free(rgb);
     rgb = SDL_malloc((size_t)out_w * (size_t)out_h * 3);
@@ -110,20 +123,20 @@ int main(void)
     expect("overscan 8: the window's left edge is picture column 8", left[0] > 0xC0 && left[1] > 0xC0);
     expect("overscan 8: the window's top edge is picture row 8", top[0] > 0xC0 && top[1] > 0xC0);
     int win_w = 0, win_h = 0;
-    SDL_GetWindowSize(SDL_GetWindowFromID(1), &win_w, &win_h);
+    SDL_GetWindowSize(the_window(), &win_w, &win_h);
     expect("overscan 8: the window is 240x224 times the scale", win_w * 224 == win_h * 240);
 
     // video.debugger_overscan: one-debugger uses it instead of video.overscan when it is set; one ignores it
     video_set_debugger(true);
     settings_set_key("video.debugger_overscan", "", error, sizeof(error));
-    SDL_GetWindowSize(SDL_GetWindowFromID(1), &win_w, &win_h);
+    SDL_GetWindowSize(the_window(), &win_w, &win_h);
     expect("debugger, debugger_overscan not set: video.overscan (240x224)", win_w * 224 == win_h * 240);
     settings_set_key("video.debugger_overscan", "0", error, sizeof(error));
-    SDL_GetWindowSize(SDL_GetWindowFromID(1), &win_w, &win_h);
+    SDL_GetWindowSize(the_window(), &win_w, &win_h);
     expect("debugger, debugger_overscan 0: the whole picture (256x240)", win_w * 240 == win_h * 256);
     video_set_debugger(false);
     settings_set_key("video.overscan", "8", error, sizeof(error)); // (one: recomputed from video.overscan)
-    SDL_GetWindowSize(SDL_GetWindowFromID(1), &win_w, &win_h);
+    SDL_GetWindowSize(the_window(), &win_w, &win_h);
     expect("one ignores debugger_overscan: video.overscan (240x224)", win_w * 224 == win_h * 240);
 
     SDL_free(rgb);
