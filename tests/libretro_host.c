@@ -211,12 +211,26 @@ static void write_ppm(const char *path)
     fclose(f);
 }
 
+// The hash of a state buffer (a loaded game must start the same way every time: see power_on() in src/emu.c)
+static uint64_t state_hash(const uint8_t *p, size_t n)
+{
+    uint64_t h = 1469598103934665603ull;
+    for (size_t i = 0; i < n; i++) {
+        h = (h ^ p[i]) * 1099511628211ull;
+    }
+    return h;
+}
+
+static uint64_t early_state, late_state; // run_game(): the state after the first frame, and after the last frame
+
 // Run the game for FRAMES frames; the picture's hash (0 on failure)
 static uint32_t run_game(const char *rom, unsigned frames, bool hold_start)
 {
     FN(bool, (const struct retro_game_info *), retro_load_game);
     FN(void, (void), retro_run);
     FN(void, (void), retro_unload_game);
+    FN(size_t, (void), retro_serialize_size);
+    FN(bool, (void *, size_t), retro_serialize);
     struct retro_game_info info = {rom, rom_data, rom_data != NULL ? rom_size : 0, NULL};
     frames_shown = 0;
     audio_frames = 0;
@@ -226,9 +240,19 @@ static uint32_t run_game(const char *rom, unsigned frames, bool hold_start)
         failures++;
         return 0;
     }
+    size_t size = retro_serialize_size();
+    uint8_t *state = malloc(size);
+    early_state = late_state = 0;
     for (unsigned i = 0; i < frames; i++) {
         retro_run();
+        if (i == 0 && size > 0 && retro_serialize(state, size)) {
+            early_state = state_hash(state, size);
+        }
     }
+    if (size > 0 && retro_serialize(state, size)) {
+        late_state = state_hash(state, size);
+    }
+    free(state);
     uint32_t h = crc(last_picture, 256 * 240);
     retro_unload_game();
     return h;
@@ -301,6 +325,7 @@ int main(int argc, char **argv)
     // 1. a run: one picture per frame, the right amount of sound, a picture that is not blank
     const unsigned frames = 600;
     uint32_t first = run_game(argv[2], frames, false);
+    uint64_t first_early = early_state, first_late = late_state;
     CHECK(frames_shown == frames, "pictures shown: %u", frames_shown);
     CHECK(picture_w == 256 && picture_h == 240, "picture size %ux%u", picture_w, picture_h);
     double expected = frames * 48000.0 / av.timing.fps;
@@ -329,6 +354,10 @@ int main(int argc, char **argv)
     // 2. load, unload, load again in the same process: the same game gives the same picture
     uint32_t second = run_game(argv[2], frames, false);
     CHECK(first == second, "second run differs (%08x, %08x)", first, second);
+    // (every variable of the machine, not only what the picture shows: a game must not inherit what the last one left)
+    CHECK(early_state == first_early && late_state == first_late,
+          "the state of the second run differs from the first (first frame: %016llx, %016llx)",
+          (unsigned long long)early_state, (unsigned long long)first_early);
 
     // 2b. the same game given by its path alone gives the same picture
     void *kept = rom_data;

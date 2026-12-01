@@ -344,6 +344,7 @@ void ppu_power_on()
     g_frame_num = 0;
     dots_skipped = 0;
     s0_hit_line = -1;
+    memset(secondary_oam, 0, sizeof(secondary_oam)); // (the first power-on: zero; ppu_soft_reset() fills it with $FF)
 }
 
 // Soft reset (the console's RESET button), modelled on Mesen: the PPU restarts with power-on timing (fresh coroutines,

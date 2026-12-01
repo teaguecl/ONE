@@ -96,12 +96,13 @@ bool savestate_save_requested(void);        // a save is still waiting for its q
 void savestate_save_file_at_frame(const char *path, uint32_t frame);
 bool savestate_load_file(const char *path);
 
+// Power-on (emu.c): the machine's variables back to their values at the start of the process
+void savestate_power_on_reset(void);
+
 // The libretro core (libretro/): retro_run() runs until the next quiet point and stops there, so that
 // retro_serialize() / retro_unserialize() can work at once (savestate_save_buffer(), savestate_load_memory()).
 // savestate_stop_at_quiet() asks the emulation to call HOOK (in the CPU coroutine, at an instruction boundary) at the
 // first quiet point after the one it is at now (a whole frame later at most); HOOK gives control back to the host.
-void savestate_power_on_reset(
-    void); // power-on: the machine's variables back to their values at the start of the process
 void savestate_stop_at_quiet(void (*hook)(void));
 // PPU catch-up (FEATURE_PPU_CATCHUP): does a request need the PPU where the CPU is, now or very soon? A save asked for
 // at a frame (--state-save --state-frame N) does not until it is within two frames of it (the CPU can be a whole frame

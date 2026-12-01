@@ -63,6 +63,7 @@ static bool power_on(char *rom_filename, const uint8_t *data, size_t size)
         mapper_deinit();
         cartridge_loaded = false;
     }
+    savestate_power_on_reset(); // (the first call takes the values every later power-on restores)
     sched_reset();
     log_set_clock(emulation_time);
     cpu_init();

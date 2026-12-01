@@ -133,6 +133,8 @@ void state_bytes(state_io *io, const char *name, void *data, size_t size)
     }
 }
 
+static bool skip_mapper_state = false; // the power-on snapshot has no mapper (each game's mapper starts itself)
+
 static void run_modules(state_io *io)
 {
     io->section = "cpu";
@@ -141,8 +143,10 @@ static void run_modules(state_io *io)
     rp2a03_state(io);
     io->section = "ppu";
     ppu_state(io);
-    io->section = "mapper";
-    mapper_state(io);
+    if (!skip_mapper_state) {
+        io->section = "mapper";
+        mapper_state(io);
+    }
     io->section = "video";
     video_state(io);
     io->section = "input";
@@ -257,6 +261,58 @@ static void tell_failure(const char *overlay, const char *detail)
 {
     video_overlay("%s", overlay);
     LOG_WARN(SAVESTATE, "%s (%s)", overlay, detail);
+}
+
+// --- power-on: every variable of the machine back to its value at the start of the process ---------------------
+
+// The core's variables start the process at their static initial values (zero, mostly), and a game loaded after
+// another in the same process (a frontend's "close content" and load, the debugger's load) would otherwise start with
+// what the first one left in them: the sound registers, the PPU's pipeline, the palette, OAM. The first power-on takes
+// every variable that is part of the state (the mapper's are its own: each game's mapper starts itself); each later
+// one puts them back, so that a game starts the same way every time (ctest libretro_core, reload).
+static uint8_t *pristine = NULL;
+static size_t pristine_size = 0;
+static uint32_t pristine_count = 0;
+
+void savestate_power_on_reset(void)
+{
+    state_io io;
+    memset(&io, 0, sizeof(io));
+    skip_mapper_state = true;
+    if (pristine == NULL) {
+        io.mode = MODE_SAVE;
+        run_modules(&io);
+        if (io.error[0] == '\0') {
+            pristine = io.out;
+            pristine_size = io.out_size;
+            pristine_count = io.count;
+        } else {
+            free(io.out);
+        }
+        skip_mapper_state = false;
+        return;
+    }
+    field *fields = calloc(pristine_count ? pristine_count : 1, sizeof(field));
+    size_t pos = 0;
+    for (uint32_t i = 0; fields != NULL && i < pristine_count; i++) {
+        size_t len = (size_t)pristine[pos] | ((size_t)pristine[pos + 1] << 8);
+        memcpy(fields[i].name, pristine + pos + 2, len); // (written by state_bytes(): the names are short)
+        fields[i].size = in_u32(pristine + pos + 2 + len);
+        fields[i].offset = pos + 2 + len + 4;
+        pos = fields[i].offset + fields[i].size;
+    }
+    if (fields != NULL && pos == pristine_size) {
+        io.mode = MODE_APPLY;
+        io.in = pristine;
+        io.fields = fields;
+        io.field_count = pristine_count;
+        run_modules(&io);
+        if (io.error[0] != '\0') {
+            LOG_WARN(SAVESTATE, "power-on state: %s", io.error);
+        }
+    }
+    free(fields);
+    skip_mapper_state = false;
 }
 
 // --- saving ------------------------------------------------------------------------------------------------------
