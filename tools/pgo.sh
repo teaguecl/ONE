@@ -35,7 +35,10 @@ while [ "${1:-}" = --libretro ] || [ "${1:-}" = --windows ]; do
     [ "$1" = --libretro ] && libretro=1 || windows=1
     shift
 done
-build=${1:-$root/build/pgo$([ $libretro = 1 ] && echo -libretro)$([ $windows = 1 ] && echo -windows)}
+suffix=""
+[ $libretro = 1 ] && suffix=-libretro
+[ $windows = 1 ] && suffix=$suffix-windows
+build=${1:-$root/build/pgo$suffix}
 [ $# -gt 0 ] && shift
 lib=so exe="" runner=() toolchain=()
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) lib=dll exe=.exe ;; esac
