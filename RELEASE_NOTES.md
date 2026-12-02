@@ -12,6 +12,13 @@ The name stands for "One NES Emulator".
   with a range (`bpm START..END`), F9 sets a breakpoint in the bank mapped now, and 64 breakpoints instead of 16.
 * **MCP**: the profiler works over the remote channel (`profile` tool), and `remove_breakpoint` takes a breakpoint
   number: given an id it no longer removes every breakpoint.
+* **Save states** now hold the audio filters and the mixer position, in the emulator, the debugger and the libretro core
+  alike: a state loads in any of them, and sound after a load or a rollback is exact. **The state format changed (4):
+  save states made by 0.1.0 do not load in 0.2.0.** Loading a game after another in the same process now starts from
+  the same state as a fresh start.
+* **libretro**: the state size is known at load, so RetroArch's rollback netplay can start. Rollback replays are exact
+  in tests; netplay over a real network is untested.
+* **Lua**: `emu.getPrgMap()` and `emu.getChrMap()`.
 
 ## What is in this release
 

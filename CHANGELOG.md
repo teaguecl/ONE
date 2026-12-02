@@ -11,6 +11,16 @@ The version number is explained in [CONTRIBUTING.md](CONTRIBUTING.md#releases-an
   take `BB:ADDRESS`, and F9 sets a breakpoint in the bank mapped now. Up to 64 breakpoints (was 16).
   `remove_breakpoint` in the MCP server needs a breakpoint number (it no longer removes all when given an id).
 * MCP: `prof` works over the remote channel, and there is a `profile` tool.
+* Save states now include the audio output filters and the mixer's resampling position, in every variant (emulator,
+  debugger, libretro core), so a state from one loads in another and the sound after a load or a rollback is exact.
+  **The state format is now 4: state files made by 0.1.0 do not load.**
+* A power-on (or a game loaded after another in the same process) now starts from exactly the state of a fresh
+  process: the leftover `secondary_oam` and any other saved variable are reset.
+* libretro: `retro_serialize_size()` is right as soon as the game is loaded, so RetroArch's rollback netplay can
+  start. Rollback replays were checked bit for bit (state, picture, audio) on nestest and Battletoads; netplay over a
+  real network has not been tried.
+* Lua: `emu.getPrgMap()` and `emu.getChrMap()`.
+* `tools/pgo.sh --libretro` no longer exits silently.
 
 ## 0.1.0 (2026-10-24)
 
