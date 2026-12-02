@@ -1,44 +1,41 @@
-# ONE 0.2.0
+# ONE 0.3.0
 
 ONE is an accurate, fast NES emulator written in C, with a SoftICE-style debugger.
 The name stands for "One NES Emulator".
 
-## What is new in 0.2.0
+## What is new in 0.3.0
 
-* **RAMBO-1 (mapper 64)**: Klax, Shinobi, Skull & Crossbones, Rolling Thunder, Xybots, Gauntlet, Road Runner and Hard
-  Drivin'. It is written from measurements of a real chip, passes all six hardware test ROMs (now in
-  `tests/rambo1hw`), and runs with PPU catch-up. Dig Dug II (Japan) is no longer run as mapper 64: it is a mapper 206 game.
-* **Debugger**: breakpoints and comments in a given bank (`bpx BB:ADDRESS`, `n BB:ADDRESS`, `comment BB:ADDRESS`), `bpm`
-  with a range (`bpm START..END`), F9 sets a breakpoint in the bank mapped now, and 64 breakpoints instead of 16.
-* **MCP**: the profiler works over the remote channel (`profile` tool), and `remove_breakpoint` takes a breakpoint
-  number: given an id it no longer removes every breakpoint.
+* **RAMBO-1 (mapper 64)**: timing refinements (the CPU-mode timer, the latch read after an expiry, the power-on
+  bank), checked against the Verilog model of the die.
 * **Save states** now hold the audio filters and the mixer position, in the emulator, the debugger and the libretro core
   alike: a state loads in any of them, and sound after a load or a rollback is exact. **The state format changed (4):
-  save states made by 0.1.0 do not load in 0.2.0.** Loading a game after another in the same process now starts from
+  save states made by 0.2.0 or earlier do not load in 0.3.0.** Loading a game after another in the same process now starts from
   the same state as a fresh start.
 * **libretro**: the state size is known at load, so RetroArch's rollback netplay can start. Rollback replays are exact
   in tests; netplay over a real network is untested.
 * **Lua**: `emu.getPrgMap()` and `emu.getChrMap()`.
 
+The previous release, 0.2.0, added the RAMBO-1 mapper, bank-qualified breakpoints and the MCP profiler: see [CHANGELOG.md](CHANGELOG.md).
+
 ## What is in this release
 
 | File | What it is |
 |---|---|
-| `one-libretro-windows-x64-pgo-0.2.0.zip` | the libretro core for RetroArch, 64-bit Windows (`one_libretro.dll` and `.info`) |
-| `one-libretro-linux-x86_64-pgo-0.2.0.tar.gz` | the libretro core for RetroArch, Linux (`one_libretro.so` and `.info`) |
-| `one-windows-x64-pgo-0.2.0.zip` | the stand-alone emulator `one.exe` for 64-bit Windows, with its menu and Lua scripting |
-| `ONE-0.2.0-x86_64.AppImage` | the stand-alone emulator `one` for Linux, in one file |
-| `one-debugger-windows-x64-0.2.0.zip` | the debugger `one-debugger.exe` for 64-bit Windows with the quick reference |
-| `ONE-Debugger-0.2.0-x86_64.AppImage` | the debugger `one-debugger` for Linux, in one file |
-| `ONE-0.2.0-source.zip` | the source code (GitHub also attaches its own "Source code" archives): see [BUILDING.md](BUILDING.md) |
+| `one-libretro-windows-x64-pgo-0.3.0.zip` | the libretro core for RetroArch, 64-bit Windows (`one_libretro.dll` and `.info`) |
+| `one-libretro-linux-x86_64-pgo-0.3.0.tar.gz` | the libretro core for RetroArch, Linux (`one_libretro.so` and `.info`) |
+| `one-windows-x64-pgo-0.3.0.zip` | the stand-alone emulator `one.exe` for 64-bit Windows, with its menu and Lua scripting |
+| `ONE-0.3.0-x86_64.AppImage` | the stand-alone emulator `one` for Linux, in one file |
+| `one-debugger-windows-x64-0.3.0.zip` | the debugger `one-debugger.exe` for 64-bit Windows with the quick reference |
+| `ONE-Debugger-0.3.0-x86_64.AppImage` | the debugger `one-debugger` for Linux, in one file |
+| `ONE-0.3.0-source.zip` | the source code (GitHub also attaches its own "Source code" archives): see [BUILDING.md](BUILDING.md) |
 | `SHA256SUMS.txt` | checksums of the files above |
 
 The emulators and the libretro cores are profile-guided (PGO) builds; the debugger is a plain Release build. The
 Windows builds are cross-built with MinGW-w64 on Linux and trained under Wine, and need nothing but the Windows system
 libraries. The Linux files are built on Ubuntu 22.04 and run on any x86-64 distribution with glibc 2.35 or newer
 (Debian 12, Ubuntu 22.04, Linux Mint 21, Fedora 36 and later). The AppImages carry SDL2 inside; they need the graphics
-driver and the sound server of your system. To run one: `chmod +x ONE-0.2.0-x86_64.AppImage`, then
-`./ONE-0.2.0-x86_64.AppImage game.nes`. Each zip and tar.gz has the license and the documents; the AppImages carry them
+driver and the sound server of your system. To run one: `chmod +x ONE-0.3.0-x86_64.AppImage`, then
+`./ONE-0.3.0-x86_64.AppImage game.nes`. Each zip and tar.gz has the license and the documents; the AppImages carry them
 in `usr/share/doc/one` (`--appimage-extract` unpacks one).
 
 ## Installing the libretro core (RetroArch)
